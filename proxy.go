@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// responseInterceptor 用于拦截流式响应
+// responseInterceptor 用于拦截流式响应的 Reader
 type responseInterceptor struct {
 	io.Reader
 	io.Closer
@@ -22,12 +22,15 @@ type responseInterceptor struct {
 	hasRecorded bool
 }
 
+// Read 重写 Read 方法
+// 修改说明：移除了手动写入 buffer 的代码，因为 io.TeeReader 已经在后台自动写入了
 func (ri *responseInterceptor) Read(p []byte) (n int, err error) {
+	// 直接从底层 Reader 读取
 	n, err = ri.Reader.Read(p)
-	if n > 0 {
-		ri.buffer.Write(p[:n])
-	}
-
+	
+	// 注意：这里删除了 ri.buffer.Write(p[:n])，防止重复写入
+	
+	// 如果是流式请求，在读取结束时（EOF）记录完整响应
 	if ri.isStream && err == io.EOF && !ri.hasRecorded {
 		ri.recordFunc(ri.buffer.String())
 		ri.hasRecorded = true
@@ -35,6 +38,7 @@ func (ri *responseInterceptor) Read(p []byte) (n int, err error) {
 	return n, err
 }
 
+// Close 重写 Close 方法，处理非流式请求的记录
 func (ri *responseInterceptor) Close() error {
 	if !ri.hasRecorded {
 		ri.recordFunc(ri.buffer.String())
@@ -61,7 +65,6 @@ func ProxyHandler(target string) gin.HandlerFunc {
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(reqBodyBytes))
 		}
 
-		// 计算请求大小
 		reqSize := int64(len(reqBodyBytes))
 
 		model := extractModel(reqBodyBytes)
@@ -73,8 +76,6 @@ func ProxyHandler(target string) gin.HandlerFunc {
 			transport: http.DefaultTransport,
 			recordCallback: func(respBody string) {
 				duration := time.Since(startTime).Milliseconds()
-				
-				// 计算响应大小
 				resSize := int64(len(respBody))
 
 				RecordLog(LogEntry{
@@ -87,8 +88,6 @@ func ProxyHandler(target string) gin.HandlerFunc {
 					DurationMs:   duration,
 					StatusCode:   200,
 					IsStream:     isStream,
-					
-					// 传递大小
 					ReqSize:      reqSize,
 					ResSize:      resSize,
 				})
@@ -113,6 +112,7 @@ func (t *interceptorTransport) RoundTrip(req *http.Request) (*http.Response, err
 	}
 
 	buffer := &bytes.Buffer{}
+	// 使用 TeeReader：它会自动将从 resp.Body 读取的数据同步写入 buffer
 	resp.Body = &responseInterceptor{
 		Reader:     io.TeeReader(resp.Body, buffer),
 		Closer:     resp.Body,
