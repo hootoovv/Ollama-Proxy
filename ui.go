@@ -1,13 +1,152 @@
+package main
 
+// indexHTML 包含了前端页面的 HTML 结构和 CSS 样式
+const indexHTML = `
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ollama Proxy Dashboard</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: #f4f4f9;
+            color: #333;
+        }
+        header {
+            background: #fff;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            color: #2c3e50;
+        }
+        .search-box input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 300px;
+        }
+        button {
+            padding: 8px 16px;
+            background: #3498db;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+        .log-list {
+            padding: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        tr:hover {
+            background: #f1f7ff;
+            cursor: pointer;
+        }
+        .badge {
+            background: #eee;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-family: monospace;
+        }
+        .is-stream {
+            border-left: 3px solid #3498db;
+        }
+        .status-200 { color: #27ae60; font-weight: bold; }
+        .status-500 { color: #e74c3c; font-weight: bold; }
+
+        /* Modal Styles - Modified for sticky header */
+        .modal {
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background-color: #fff;
+            padding: 0; 
+            border-radius: 8px;
+            width: 80%;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #eee;
+            padding: 12px 20px; 
+            flex-shrink: 0;
+        }
+        .modal-header h2 {
+            margin: 0;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+        .close {
+            font-size: 24px;
+            font-weight: bold;
+            cursor: pointer;
+            color: #aaa;
+        }
+        .close:hover { color: #000; }
+        .modal-body {
+            padding: 20px;
+            flex: 1;
+            overflow-y: auto; 
+            min-height: 0;
+        }
+        .code-block {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.9rem;
+            white-space: pre-wrap;
+        }
+        .section-title {
+            font-weight: bold;
+            margin: 20px 0 10px 0;
+            color: #555;
+        }
+        .detail-row {
+            margin-bottom: 10px;
+        }
+    </style>
 </head>
 <body>
     <div id="app">
@@ -82,6 +221,8 @@
         </main>
     </div>
 
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script>
         const { createApp, ref, onMounted } = Vue;
 
@@ -94,14 +235,13 @@
                 const fetchLogs = async () => {
                     let url = '/api/logs?';
                     if (searchQuery.value) {
-                        url += `q=${encodeURIComponent(searchQuery.value)}`;
+                        url += 'q=' + encodeURIComponent(searchQuery.value);
                     }
                     const res = await fetch(url);
                     logs.value = await res.json();
                 };
 
                 const showDetail = async (log) => {
-                    // 如果列表里是摘要，可以再请求一次详情接口获取完整数据（这里列表已包含全部字段）
                     selectedLog.value = log;
                 };
 
@@ -117,10 +257,8 @@
                     }
                 };
 
-                // 简单提取流式响应中的 content 字段，拼接成文本
                 const extractContent = (str) => {
                     if (!str) return '';
-                    // Ollama 流式响应是每行一个 JSON
                     const lines = str.split('\n').filter(line => line.trim());
                     let content = '';
                     try {
@@ -128,13 +266,13 @@
                             const obj = JSON.parse(line);
                             if (obj.message && obj.message.content) {
                                 content += obj.message.content;
-                            } else if (obj.response) { // /api/generate 格式
+                            } else if (obj.response) {
                                 content += obj.response;
                             }
                         });
                     } catch (e) {
                         console.error("Parse stream error", e);
-                        return str; // 解析失败返回原文
+                        return str;
                     }
                     return content;
                 };
@@ -145,7 +283,6 @@
 
                 onMounted(() => {
                     fetchLogs();
-                    // 简单轮询更新
                     setInterval(fetchLogs, 5000);
                 });
 
@@ -155,3 +292,4 @@
     </script>
 </body>
 </html>
+`
