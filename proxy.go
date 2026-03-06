@@ -10,10 +10,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
-// responseInterceptor 用于拦截流式响应的 Reader
+// responseInterceptor 用于拦截流式响应
 type responseInterceptor struct {
 	io.Reader
 	io.Closer
@@ -23,7 +22,6 @@ type responseInterceptor struct {
 	hasRecorded bool
 }
 
-// Read 重写 Read 方法
 func (ri *responseInterceptor) Read(p []byte) (n int, err error) {
 	n, err = ri.Reader.Read(p)
 	if n > 0 {
@@ -37,7 +35,6 @@ func (ri *responseInterceptor) Read(p []byte) (n int, err error) {
 	return n, err
 }
 
-// Close 重写 Close 方法
 func (ri *responseInterceptor) Close() error {
 	if !ri.hasRecorded {
 		ri.recordFunc(ri.buffer.String())
@@ -46,37 +43,39 @@ func (ri *responseInterceptor) Close() error {
 	return ri.Closer.Close()
 }
 
-// ProxyHandler 创建反向代理处理器 (修改为返回 gin.HandlerFunc)
-func ProxyHandler(target string, db *gorm.DB) gin.HandlerFunc {
+// ProxyHandler 创建反向代理处理器
+func ProxyHandler(target string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		startTime := time.Now()
 
-		// 1. 解析目标地址
 		remote, err := url.Parse(target)
 		if err != nil {
 			c.AbortWithStatus(http.StatusBadGateway)
 			return
 		}
 
-		// 2. 读取并记录请求体
+		// 读取请求体
 		var reqBodyBytes []byte
 		if c.Request.Body != nil {
 			reqBodyBytes, _ = io.ReadAll(c.Request.Body)
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(reqBodyBytes))
 		}
 
-		// 3. 提取关键信息
+		// 计算请求大小
+		reqSize := int64(len(reqBodyBytes))
+
 		model := extractModel(reqBodyBytes)
 		isStream := checkIsStream(reqBodyBytes)
 
-		// 4. 创建反向代理
 		proxy := httputil.NewSingleHostReverseProxy(remote)
-		
-		// 5. 自定义 Transport 拦截响应
+
 		proxy.Transport = &interceptorTransport{
 			transport: http.DefaultTransport,
 			recordCallback: func(respBody string) {
 				duration := time.Since(startTime).Milliseconds()
+				
+				// 计算响应大小
+				resSize := int64(len(respBody))
 
 				RecordLog(LogEntry{
 					Method:       c.Request.Method,
@@ -86,19 +85,21 @@ func ProxyHandler(target string, db *gorm.DB) gin.HandlerFunc {
 					RequestBody:  string(reqBodyBytes),
 					ResponseBody: respBody,
 					DurationMs:   duration,
-					StatusCode:   200, 
+					StatusCode:   200,
 					IsStream:     isStream,
+					
+					// 传递大小
+					ReqSize:      reqSize,
+					ResSize:      resSize,
 				})
 			},
 			isStream: isStream,
 		}
 
-		// 6. 执行代理
 		proxy.ServeHTTP(c.Writer, c.Request)
 	}
 }
 
-// interceptorTransport 自定义 Transport
 type interceptorTransport struct {
 	transport      http.RoundTripper
 	recordCallback func(string)
@@ -123,7 +124,6 @@ func (t *interceptorTransport) RoundTrip(req *http.Request) (*http.Response, err
 	return resp, nil
 }
 
-// 辅助函数
 func extractModel(body []byte) string {
 	if len(body) == 0 {
 		return ""

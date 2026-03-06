@@ -74,7 +74,7 @@ func main() {
 			return
 		}
 
-		ProxyHandler(ollamaTarget, db)(c)
+		ProxyHandler(ollamaTarget)(c)
 	})
 
 	// 7. 启动服务

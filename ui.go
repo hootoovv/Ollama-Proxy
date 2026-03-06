@@ -57,6 +57,7 @@ const indexHTML = `
             padding: 12px;
             text-align: left;
             border-bottom: 1px solid #eee;
+            font-size: 0.9rem;
         }
         th {
             background: #f8f9fa;
@@ -79,7 +80,7 @@ const indexHTML = `
         .status-200 { color: #27ae60; font-weight: bold; }
         .status-500 { color: #e74c3c; font-weight: bold; }
 
-        /* Modal Styles - Modified for sticky header */
+        /* Modal Styles */
         .modal {
             position: fixed;
             z-index: 1000;
@@ -167,6 +168,8 @@ const indexHTML = `
                             <th>模型</th>
                             <th>方法</th>
                             <th>路径</th>
+                            <th>输入</th> <!-- 新增 -->
+                            <th>输出</th> <!-- 新增 -->
                             <th>耗时</th>
                             <th>状态</th>
                         </tr>
@@ -177,6 +180,8 @@ const indexHTML = `
                             <td>{{ log.model || 'N/A' }}</td>
                             <td><span class="badge">{{ log.method }}</span></td>
                             <td>{{ log.path }}</td>
+                            <td>{{ formatBytes(log.req_size) }}</td> <!-- 新增 -->
+                            <td>{{ formatBytes(log.res_size) }}</td> <!-- 新增 -->
                             <td>{{ log.duration_ms }} ms</td>
                             <td><span :class="'status-' + log.status_code">{{ log.status_code }}</span></td>
                         </tr>
@@ -197,6 +202,11 @@ const indexHTML = `
                         </div>
                         <div class="detail-row">
                             <strong>客户端 IP:</strong> {{ selectedLog.client_ip }}
+                        </div>
+                        <div class="detail-row">
+                            <strong>流量统计:</strong> 
+                            输入 {{ formatBytes(selectedLog.req_size) }} / 
+                            输出 {{ formatBytes(selectedLog.res_size) }}
                         </div>
 
                         <div class="section-title">Request Body</div>
@@ -256,6 +266,16 @@ const indexHTML = `
                         return str;
                     }
                 };
+                
+                // 新增：格式化字节数
+                const formatBytes = (bytes, decimals = 2) => {
+                    if (bytes === 0) return '0 B';
+                    const k = 1024;
+                    const dm = decimals < 0 ? 0 : decimals;
+                    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+                    const i = Math.floor(Math.log(bytes) / Math.log(k));
+                    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+                }
 
                 const extractContent = (str) => {
                     if (!str) return '';
@@ -286,7 +306,12 @@ const indexHTML = `
                     setInterval(fetchLogs, 5000);
                 });
 
-                return { logs, selectedLog, searchQuery, fetchLogs, showDetail, formatDate, formatJSON, extractContent, renderMarkdown };
+                return { 
+                    logs, selectedLog, searchQuery, 
+                    fetchLogs, showDetail, formatDate, formatJSON, 
+                    formatBytes, // 导出
+                    extractContent, renderMarkdown 
+                };
             }
         }).mount('#app');
     </script>

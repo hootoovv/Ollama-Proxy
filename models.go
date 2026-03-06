@@ -20,6 +20,10 @@ type APILog struct {
 	DurationMs   int64     `json:"duration_ms"`
 	StatusCode   int       `json:"status_code"`
 	IsStream     bool      `json:"is_stream"`
+	
+	// 新增字段：输入输出字节数
+	ReqSize      int64     `json:"req_size"` // 请求体大小
+	ResSize      int64     `json:"res_size"` // 响应体大小
 }
 
 // TableName 指定表名
@@ -34,7 +38,7 @@ func InitDB() *gorm.DB {
 		panic("failed to connect database")
 	}
 
-	// 自动迁移表结构
+	// 自动迁移表结构 (会自动添加新字段)
 	db.AutoMigrate(&APILog{})
 	return db
 }
